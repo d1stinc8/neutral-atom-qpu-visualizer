@@ -1,0 +1,12 @@
+build/
+*.o
+*.d
+*.a
+*.dylib
+*.so
+neutral_atom_viz
+
+.cache/
+.clangd/
+compile_commands.json
+.DS_Store
