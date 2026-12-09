@@ -823,13 +823,13 @@ void sim_reset_execution(SimState *sim) {
         build_demo_entanglement_schedule(sim);
         break;
     case CHOREO_SERIAL_GHZ16:
-        sim->choreo_name = "16-Qubit GHZ — Serial O(N) Ladder";
+        sim->choreo_name = "16-Qubit GHZ - Serial O(N) Ladder";
         build_serial_ghz16_schedule(sim);
         break;
     case CHOREO_PARALLEL_GHZ16:
     default:
         sim->choreo_mode = CHOREO_PARALLEL_GHZ16;
-        sim->choreo_name = "16-Qubit GHZ — Parallel O(log N) Tree";
+        sim->choreo_name = "16-Qubit GHZ - Parallel O(log N) Tree";
         build_parallel_ghz16_schedule(sim);
         break;
     }

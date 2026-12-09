@@ -3,26 +3,41 @@
 #include <math.h>
 #include <stdio.h>
 
-static const Color COL_BG = {11, 14, 20, 255};
-static const Color COL_CHIP_BG = {16, 21, 31, 255};
-static const Color COL_STORAGE_FILL = {20, 27, 42, 255};
-static const Color COL_STORAGE_LINE = {58, 86, 128, 255};
-static const Color COL_GATE_FILL = {34, 22, 46, 255};
-static const Color COL_GATE_LINE = {162, 94, 224, 255};
+// =============================================================================
+// MONOCHROME BLACK, OFF-WHITE & SIGNAL-RED HARDWARE PALETTE
+// =============================================================================
+static const Color COL_BG = {8, 8, 10, 255};         // #08080A Pure Obsidian
+static const Color COL_PANEL_BG = {13, 13, 16, 255}; // #0D0D10 Telemetry Rail
+static const Color COL_CARD_BG = {19, 19, 24, 255};  // #131318 Module Surface
+static const Color COL_CARD_ALT = {28, 28, 35, 255}; // #1C1C23 Recessed Track
+static const Color COL_HAIRLINE = {44, 44, 52, 255}; // #2C2C34 Structural Rule
+static const Color COL_SUBLINE = {30, 30, 36, 255};  // #1E1E24 Subtle Divider
 
-static const Color COL_STATE_ZERO = {64, 224, 255, 255};  // |0> Cyan
-static const Color COL_STATE_ONE = {186, 110, 255, 255};  // |1> Violet
-static const Color COL_STATE_PLUS = {72, 235, 175, 255};  // |+> Mint/Teal
-static const Color COL_STATE_MINUS = {255, 136, 78, 255}; // |-> Coral/Orange
+// Typography Hierarchy (Shades of White)
+static const Color COL_WHITE = {244, 244, 247, 255};       // #F4F4F7 Primary Off-White
+static const Color COL_WHITE_DIM = {168, 168, 178, 255};   // #A8A8B2 Secondary Zinc
+static const Color COL_WHITE_MUTED = {104, 104, 114, 255}; // #686872 Eyebrow / Muted
 
-static const Color COL_ATOM_AOD = {255, 198, 26, 255};
-static const Color COL_ATOM_RAMAN = {80, 250, 145, 255};
-static const Color COL_ATOM_RYDBERG = {255, 68, 128, 255};
-static const Color COL_BLOCKADE = {255, 68, 128, 45};
-static const Color COL_ENTANGLE = {110, 231, 255, 190};
-static const Color COL_AOD_BEAM = {255, 198, 26, 85};
-static const Color COL_HUD_BG = {13, 17, 26, 240};
-static const Color COL_HUD_BORDER = {46, 60, 86, 255};
+// Optical Chip Zones
+static const Color COL_CHIP_BG = {11, 11, 14, 255};
+static const Color COL_STORAGE_FILL = {15, 15, 19, 255};
+static const Color COL_STORAGE_LINE = {68, 68, 78, 255};
+static const Color COL_GATE_FILL = {28, 12, 16, 255};
+static const Color COL_GATE_LINE = {215, 38, 64, 255};
+
+// Basis States (Shades of Red + Quiet Ash for |0>)
+static const Color COL_STATE_ZERO = {150, 150, 162, 255}; // |0> Quiet Ash-White
+static const Color COL_STATE_ONE = {176, 24, 48, 255};    // |1> Deep Crimson
+static const Color COL_STATE_PLUS = {255, 42, 75, 255};   // |+> Bright Signal Red
+static const Color COL_STATE_MINUS = {255, 116, 96, 255}; // |-> Warm Scarlet-Rose
+
+// Active Hardware Pulses (Strictly Limited Signal Colors)
+static const Color COL_PULSE_AOD = {248, 248, 252, 255}; // AOD Tweezer: Pure White
+static const Color COL_PULSE_RAMAN = {0, 229, 255, 255}; // Raman 1Q: Electric Cyan
+static const Color COL_PULSE_CZ = {255, 26, 60, 255};    // Rydberg CZ: Signal Red
+static const Color COL_BLOCKADE = {255, 26, 60, 38};
+static const Color COL_ENTANGLE = {255, 72, 98, 210};
+static const Color COL_AOD_BEAM = {244, 244, 248, 65};
 
 static const char *GLOW_FRAG_SHADER =
     "#version 330\n"
@@ -47,42 +62,52 @@ static const char *GLOW_FRAG_SHADER =
     "    }\n"
     "}\n";
 
-static Font load_clean_system_font(bool *loaded_flag) {
-    const char *candidates[] = {"/System/Library/Fonts/SFNS.ttf",
-                                "/System/Library/Fonts/SFNSMono.ttf",
-                                "/System/Library/Fonts/HelveticaNeue.ttc",
-                                "/System/Library/Fonts/Menlo.ttc", "/Library/Fonts/Arial.ttf"};
-    const int count = (int)(sizeof(candidates) / sizeof(candidates[0]));
+static float get_dpi_scale(int screen_w) {
+    if (screen_w <= 0)
+        return 1.0f;
+    float scale = (float)GetRenderWidth() / (float)screen_w;
+    return (scale > 0.5f) ? scale : 1.0f;
+}
 
+static Font load_font_candidates(const char **paths, int count, int size, bool *flag) {
     for (int i = 0; i < count; i++) {
-        if (FileExists(candidates[i])) {
-            Font f = LoadFontEx(candidates[i], 36, NULL, 250);
+        if (FileExists(paths[i])) {
+            Font f = LoadFontEx(paths[i], size, NULL, 250);
             if (f.texture.id != 0) {
                 SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
-                *loaded_flag = true;
+                *flag = true;
                 return f;
             }
         }
     }
-
-    *loaded_flag = false;
+    *flag = false;
     return GetFontDefault();
 }
 
-static void draw_ui_text(const RenderState *rs, const char *text, float x, float y, float size,
-                         Color color) {
-    DrawTextEx(rs->ui_font, text, (Vector2){x, y}, size, 0.5f, color);
+static void draw_sans(const RenderState *rs, const char *text, float x, float y, float size,
+                      Color color) {
+    DrawTextEx(rs->ui_font, text, (Vector2){roundf(x), roundf(y)}, size, 0.3f, color);
 }
 
-static float measure_ui_text(const RenderState *rs, const char *text, float size) {
-    return MeasureTextEx(rs->ui_font, text, size, 0.5f).x;
+static void draw_mono(const RenderState *rs, const char *text, float x, float y, float size,
+                      Color color) {
+    DrawTextEx(rs->mono_font, text, (Vector2){roundf(x), roundf(y)}, size, 0.2f, color);
+}
+
+static float measure_mono(const RenderState *rs, const char *text, float size) {
+    return MeasureTextEx(rs->mono_font, text, size, 0.2f).x;
+}
+
+static void draw_eyebrow(const RenderState *rs, const char *label, float x, float y) {
+    draw_mono(rs, label, x, y, 11.5f, COL_WHITE_MUTED);
 }
 
 void render_fit_camera(RenderState *rs, const SimState *sim, int screen_w, int screen_h) {
-    const float hud_top_margin = 92.0f;
-    const float hud_bottom_margin = 76.0f;
-    const float usable_w = (float)screen_w - 80.0f;
-    const float usable_h = (float)screen_h - hud_top_margin - hud_bottom_margin;
+    const float dpi = get_dpi_scale(screen_w);
+    const float canvas_w = (float)screen_w - UI_SIDEBAR_W;
+    const float canvas_h = (float)screen_h - UI_TIMELINE_H;
+    const float usable_w = fmaxf(canvas_w - 88.0f, 120.0f);
+    const float usable_h = fmaxf(canvas_h - 88.0f, 120.0f);
 
     float zoom_x = usable_w / sim->chip_bounds.width_um;
     float zoom_y = usable_h / sim->chip_bounds.height_um;
@@ -92,18 +117,25 @@ void render_fit_camera(RenderState *rs, const SimState *sim, int screen_w, int s
 
     rs->camera.target = (Vector2){sim->chip_bounds.x_um + 0.5f * sim->chip_bounds.width_um,
                                   sim->chip_bounds.y_um + 0.5f * sim->chip_bounds.height_um};
-    rs->camera.offset = (Vector2){0.5f * (float)screen_w, hud_top_margin + 0.5f * usable_h};
+    rs->camera.offset = (Vector2){0.5f * canvas_w * dpi, 0.5f * canvas_h * dpi};
     rs->camera.rotation = 0.0f;
-    rs->camera.zoom = zoom;
+    rs->camera.zoom = zoom * dpi;
 }
 
 void render_init(RenderState *rs, const SimState *sim, int screen_w, int screen_h) {
     rs->show_blockade_rings = true;
     rs->show_aod_crossbars = true;
     rs->dropdown_open = false;
-    rs->dropdown_btn_rect = (Rectangle){235.0f, 8.0f, 355.0f, 30.0f};
 
-    rs->ui_font = load_clean_system_font(&rs->custom_font_loaded);
+    const char *sans_paths[] = {"/Users/anuragangal/Library/Fonts/SpaceGrotesk-Medium.otf",
+                                "/Users/anuragangal/Library/Fonts/SpaceGrotesk-Regular.otf",
+                                "/System/Library/Fonts/SFNS.ttf"};
+    const char *mono_paths[] = {"/Users/anuragangal/Library/Fonts/JetBrainsMono-Regular.ttf",
+                                "/Users/anuragangal/Library/Fonts/JetBrainsMono-Medium.ttf",
+                                "/System/Library/Fonts/Menlo.ttc"};
+
+    rs->ui_font = load_font_candidates(sans_paths, 3, 64, &rs->custom_font_loaded);
+    rs->mono_font = load_font_candidates(mono_paths, 3, 64, &rs->mono_font_loaded);
 
     Image white_img = GenImageColor(4, 4, WHITE);
     rs->white_tex = LoadTextureFromImage(white_img);
@@ -123,25 +155,36 @@ void render_unload(RenderState *rs) {
         UnloadTexture(rs->white_tex);
     if (rs->custom_font_loaded)
         UnloadFont(rs->ui_font);
+    if (rs->mono_font_loaded)
+        UnloadFont(rs->mono_font);
 }
 
 void render_update_camera(RenderState *rs, const SimState *sim, int screen_w, int screen_h) {
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) {
+    const float dpi = get_dpi_scale(screen_w);
+    Vector2 mouse = GetMousePosition();
+    float canvas_w = (float)screen_w - UI_SIDEBAR_W;
+    float canvas_h = (float)screen_h - UI_TIMELINE_H;
+    bool in_canvas =
+        (mouse.x >= 0.0f && mouse.x < canvas_w && mouse.y >= 0.0f && mouse.y < canvas_h);
+
+    if (in_canvas &&
+        (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE))) {
         Vector2 delta = GetMouseDelta();
-        delta = Vector2Scale(delta, -1.0f / rs->camera.zoom);
+        delta = Vector2Scale(delta, (-1.0f * dpi) / rs->camera.zoom);
         rs->camera.target = Vector2Add(rs->camera.target, delta);
     }
 
     float wheel = GetMouseWheelMove();
-    if (wheel != 0.0f) {
-        Vector2 mouse_world_before = GetScreenToWorld2D(GetMousePosition(), rs->camera);
-        rs->camera.offset = GetMousePosition();
+    if (in_canvas && wheel != 0.0f) {
+        Vector2 mouse_fb = Vector2Scale(mouse, dpi);
+        Vector2 mouse_world_before = GetScreenToWorld2D(mouse_fb, rs->camera);
+        rs->camera.offset = mouse_fb;
         rs->camera.target = mouse_world_before;
 
         float scale_factor = 1.0f + (0.15f * fabsf(wheel));
         if (wheel < 0.0f)
             scale_factor = 1.0f / scale_factor;
-        rs->camera.zoom = Clamp(rs->camera.zoom * scale_factor, 1.0f, 80.0f);
+        rs->camera.zoom = Clamp(rs->camera.zoom * scale_factor, 1.0f * dpi, 80.0f * dpi);
     }
 
     if (IsKeyPressed(KEY_F)) {
@@ -153,12 +196,12 @@ static void draw_zone_box(const RenderState *rs, ZoneBounds b, Color fill, Color
                           const char *label, float zoom) {
     Rectangle rect = {b.x_um, b.y_um, b.width_um, b.height_um};
     DrawRectangleRec(rect, fill);
-    DrawRectangleLinesEx(rect, 1.5f / zoom, border);
+    DrawRectangleLinesEx(rect, 1.4f / zoom, border);
 
-    float font_world = 14.0f / zoom;
-    DrawTextEx(rs->ui_font, label,
-               (Vector2){b.x_um + (2.0f / zoom), b.y_um - font_world - (3.0f / zoom)}, font_world,
-               0.5f / zoom, border);
+    float font_world = 22.0f / zoom;
+    DrawTextEx(rs->mono_font, label,
+               (Vector2){b.x_um + (2.0f / zoom), b.y_um - font_world - (5.0f / zoom)}, font_world,
+               0.3f / zoom, border);
 }
 
 static void draw_glow_sprite(const RenderState *rs, float x_um, float y_um, float radius_um,
@@ -168,33 +211,41 @@ static void draw_glow_sprite(const RenderState *rs, float x_um, float y_um, floa
     DrawTexturePro(rs->white_tex, src, dst, (Vector2){0.0f, 0.0f}, 0.0f, tint);
 }
 
-void render_frame(const RenderState *rs, const SimState *sim, int screen_w, int screen_h) {
+void render_frame(RenderState *rs, const SimState *sim, int screen_w, int screen_h) {
+    const float dpi = get_dpi_scale(screen_w);
+    const float canvas_w = (float)screen_w - UI_SIDEBAR_W;
+    const float canvas_h = (float)screen_h - UI_TIMELINE_H;
+    const float sb_x = canvas_w;
+    const float pad = 20.0f;
+    const float inner_w = UI_SIDEBAR_W - 2.0f * pad;
+
     BeginDrawing();
     ClearBackground(COL_BG);
 
+    // =========================================================================
+    // LEFT PRIMARY VIEWPORT: OPTICAL CHIP & ATOM ARRAY
+    // =========================================================================
+    BeginScissorMode(0, 0, (int)(canvas_w * dpi), (int)(canvas_h * dpi));
     BeginMode2D(rs->camera);
 
-    // 1. Optical Chip Boundary
     Rectangle chip_rect = {sim->chip_bounds.x_um, sim->chip_bounds.y_um, sim->chip_bounds.width_um,
                            sim->chip_bounds.height_um};
     DrawRectangleRec(chip_rect, COL_CHIP_BG);
-    DrawRectangleLinesEx(chip_rect, 1.0f / rs->camera.zoom, (Color){40, 50, 70, 255});
+    DrawRectangleLinesEx(chip_rect, 1.5f / rs->camera.zoom, COL_HAIRLINE);
 
-    // 2. Functional Zones (with Rydberg Global Beam illumination flash)
-    Color gate_fill = sim->global_rydberg_beam_on ? (Color){95, 32, 74, 255} : COL_GATE_FILL;
-    Color gate_line = sim->global_rydberg_beam_on ? COL_ATOM_RYDBERG : COL_GATE_LINE;
+    Color gate_fill = sim->global_rydberg_beam_on ? (Color){88, 16, 30, 255} : COL_GATE_FILL;
+    Color gate_line = sim->global_rydberg_beam_on ? COL_PULSE_CZ : COL_GATE_LINE;
     draw_zone_box(rs, sim->entanglement_bounds, gate_fill, gate_line,
-                  "ENTANGLEMENT / RYDBERG GATE ZONE", rs->camera.zoom);
+                  "ZONE 01 // RYDBERG ENTANGLEMENT", rs->camera.zoom);
     draw_zone_box(rs, sim->storage_bounds, COL_STORAGE_FILL, COL_STORAGE_LINE,
-                  "STATIC SLM STORAGE ZONE", rs->camera.zoom);
+                  "ZONE 02 // STATIC SLM STORAGE", rs->camera.zoom);
 
-    // 3. AOD Crossbar Laser Beams (2D row/column tone lines)
     if (rs->show_aod_crossbars && (sim->aod_x_count > 0 || sim->aod_y_count > 0)) {
         float x_min = sim->chip_bounds.x_um + 2.0f;
         float x_max = sim->chip_bounds.x_um + sim->chip_bounds.width_um - 2.0f;
         float y_min = sim->chip_bounds.y_um + 2.0f;
         float y_max = sim->chip_bounds.y_um + sim->chip_bounds.height_um - 2.0f;
-        float line_thick = 1.4f / rs->camera.zoom;
+        float line_thick = 1.6f / rs->camera.zoom;
 
         for (int k = 0; k < sim->aod_x_count; k++) {
             float x = sim->aod_x_tones[k];
@@ -206,25 +257,23 @@ void render_frame(const RenderState *rs, const SimState *sim, int screen_w, int 
         }
     }
 
-    // 4. Entanglement Correlation Graph Edges
     for (int i = 0; i < sim->edge_count; i++) {
         int a = sim->edges[i].atom_a;
         int b = sim->edges[i].atom_b;
         if (a >= 0 && a < sim->atom_count && b >= 0 && b < sim->atom_count) {
             DrawLineEx((Vector2){sim->atoms[a].x_um, sim->atoms[a].y_um},
-                       (Vector2){sim->atoms[b].x_um, sim->atoms[b].y_um}, 2.2f / rs->camera.zoom,
+                       (Vector2){sim->atoms[b].x_um, sim->atoms[b].y_um}, 2.8f / rs->camera.zoom,
                        COL_ENTANGLE);
         }
     }
 
-    // 5. Smooth Optical Trap Wells & Basis-State Colored Atoms
     if (rs->shader_ready) {
         BeginShaderMode(rs->glow_shader);
 
         const float trap_outer_um = 1.15f;
         for (int i = 0; i < sim->trap_count; i++) {
             const TrapSite *t = &sim->traps[i];
-            Color trap_col = t->occupied ? (Color){64, 96, 140, 140} : (Color){115, 135, 165, 215};
+            Color trap_col = t->occupied ? (Color){64, 64, 74, 130} : (Color){110, 110, 122, 200};
             draw_glow_sprite(rs, t->x_um, t->y_um, trap_outer_um, trap_col);
         }
 
@@ -240,11 +289,11 @@ void render_frame(const RenderState *rs, const SimState *sim, int screen_w, int 
                 col = COL_STATE_MINUS;
 
             if (a->excited_rydberg)
-                col = COL_ATOM_RYDBERG;
+                col = COL_PULSE_CZ;
             else if (a->raman_active)
-                col = COL_ATOM_RAMAN;
+                col = COL_PULSE_RAMAN;
             else if (a->in_aod)
-                col = COL_ATOM_AOD;
+                col = COL_PULSE_AOD;
             col.a = 255;
 
             draw_glow_sprite(rs, a->x_um, a->y_um, atom_glow_radius_um, col);
@@ -253,207 +302,356 @@ void render_frame(const RenderState *rs, const SimState *sim, int screen_w, int 
         EndShaderMode();
     }
 
-    // 6. Active Rydberg Blockade Disks & Selected Atom Preview Ring
     if (rs->show_blockade_rings) {
         bool drew_active_rb = false;
         for (int i = 0; i < sim->atom_count; i++) {
             if (sim->atoms[i].excited_rydberg) {
                 Vector2 c = {sim->atoms[i].x_um, sim->atoms[i].y_um};
                 DrawCircleV(c, sim->blockade_radius_um, COL_BLOCKADE);
-                DrawRing(c, sim->blockade_radius_um - (0.8f / rs->camera.zoom),
-                         sim->blockade_radius_um + (0.8f / rs->camera.zoom), 0.0f, 360.0f, 96,
-                         COL_ATOM_RYDBERG);
+                DrawRing(c, sim->blockade_radius_um - (1.2f / rs->camera.zoom),
+                         sim->blockade_radius_um + (1.2f / rs->camera.zoom), 0.0f, 360.0f, 96,
+                         COL_PULSE_CZ);
                 drew_active_rb = true;
             }
         }
 
-        if (!drew_active_rb) {
-            if (sim->selected_atom_id >= 0 && sim->selected_atom_id < sim->atom_count) {
-                Vector2 c = {sim->atoms[sim->selected_atom_id].x_um,
-                             sim->atoms[sim->selected_atom_id].y_um};
-                DrawCircleV(c, sim->blockade_radius_um, (Color){255, 68, 128, 26});
-                DrawRing(c, sim->blockade_radius_um - (0.7f / rs->camera.zoom),
-                         sim->blockade_radius_um + (0.7f / rs->camera.zoom), 0.0f, 360.0f, 96,
-                         (Color){255, 68, 128, 140});
-            }
+        if (!drew_active_rb && sim->selected_atom_id >= 0 &&
+            sim->selected_atom_id < sim->atom_count) {
+            Vector2 c = {sim->atoms[sim->selected_atom_id].x_um,
+                         sim->atoms[sim->selected_atom_id].y_um};
+            DrawCircleV(c, sim->blockade_radius_um, (Color){255, 26, 60, 24});
+            DrawRing(c, sim->blockade_radius_um - (1.0f / rs->camera.zoom),
+                     sim->blockade_radius_um + (1.0f / rs->camera.zoom), 0.0f, 360.0f, 96,
+                     (Color){255, 26, 60, 160});
         }
     }
 
-    // 7. Selection Ring
     if (sim->selected_atom_id >= 0 && sim->selected_atom_id < sim->atom_count) {
         const Atom *sel = &sim->atoms[sim->selected_atom_id];
-        DrawRing((Vector2){sel->x_um, sel->y_um}, 1.35f, 1.58f, 0.0f, 360.0f, 48, WHITE);
+        DrawRing((Vector2){sel->x_um, sel->y_um}, 1.38f, 1.62f, 0.0f, 360.0f, 48, COL_WHITE);
     } else if (sim->selected_trap_id >= 0 && sim->selected_trap_id < sim->trap_count) {
         const TrapSite *t = &sim->traps[sim->selected_trap_id];
-        DrawRing((Vector2){t->x_um, t->y_um}, 1.25f, 1.48f, 0.0f, 360.0f, 48, COL_ATOM_AOD);
+        DrawRing((Vector2){t->x_um, t->y_um}, 1.28f, 1.50f, 0.0f, 360.0f, 48, COL_STATE_PLUS);
     }
 
-    // 8. Scale Bar
     float scale_x = sim->chip_bounds.x_um + 4.0f;
     float scale_y = sim->chip_bounds.y_um + sim->chip_bounds.height_um - 4.0f;
     DrawLineEx((Vector2){scale_x, scale_y}, (Vector2){scale_x + 20.0f, scale_y},
-               2.0f / rs->camera.zoom, LIGHTGRAY);
-    DrawTextEx(rs->ui_font, "20 um (5 lattice sites)",
-               (Vector2){scale_x, scale_y - (16.0f / rs->camera.zoom)}, 14.0f / rs->camera.zoom,
-               0.5f / rs->camera.zoom, LIGHTGRAY);
+               2.5f / rs->camera.zoom, COL_WHITE_DIM);
+    DrawTextEx(rs->mono_font, "20 um (5 SITES)",
+               (Vector2){scale_x, scale_y - (24.0f / rs->camera.zoom)}, 20.0f / rs->camera.zoom,
+               0.3f / rs->camera.zoom, COL_WHITE_DIM);
 
     EndMode2D();
+    EndScissorMode();
 
-    // 9. Top Telemetry HUD
-    DrawRectangle(0, 0, screen_w, 84, COL_HUD_BG);
-    DrawLine(0, 84, screen_w, 84, COL_HUD_BORDER);
+    // Minimalist Status Pill (Top-Left of Optical Canvas)
+    Rectangle pill = {20.0f, 20.0f, 196.0f, 32.0f};
+    DrawRectangleRec(pill, COL_CARD_BG);
+    DrawRectangleLinesEx(pill, 1.0f, COL_HAIRLINE);
+    Color dot_col = sim->playing ? COL_STATE_PLUS : COL_WHITE_DIM;
+    DrawCircle(35, 36, 4.0f, dot_col);
+    draw_mono(rs, sim->playing ? "SEQ // RUNNING" : "SEQ // STANDBY", 48.0f, 29.0f, 13.0f,
+              COL_WHITE);
 
-    char preset_lbl[96];
-    snprintf(preset_lbl, sizeof(preset_lbl), "%s  (%d/%d)", sim->preset_name, sim->atom_count,
-             sim->trap_count);
-    draw_ui_text(rs, preset_lbl, 16.0f, 14.0f, 16.5f, RAYWHITE);
+    // =========================================================================
+    // BOTTOM TIMELINE SCRUBBER DOCK (Monochrome Track + Limited Pulse Colors)
+    // =========================================================================
+    DrawRectangle(0, (int)canvas_h, (int)canvas_w, (int)UI_TIMELINE_H, COL_PANEL_BG);
+    DrawLine(0, (int)canvas_h, (int)canvas_w, (int)canvas_h, COL_HAIRLINE);
 
-    // Clickable State / Choreography Dropdown Button
-    Rectangle btn = rs->dropdown_btn_rect;
-    Color btn_bg = rs->dropdown_open ? (Color){44, 62, 94, 255} : (Color){26, 36, 54, 255};
-    Color btn_border = rs->dropdown_open ? COL_ATOM_AOD : COL_STORAGE_LINE;
-    DrawRectangleRounded(btn, 0.22f, 8, btn_bg);
-    DrawRectangleRoundedLinesEx(btn, 0.22f, 8, 1.5f, btn_border);
-
-    char btn_text[128];
-    snprintf(btn_text, sizeof(btn_text), "State: %s   %s", sim->choreo_name,
-             rs->dropdown_open ? "^" : "v");
-    draw_ui_text(rs, btn_text, btn.x + 10.0f, btn.y + 7.0f, 15.0f, COL_ATOM_AOD);
-
-    // Timing & speed readout
-    char time_lbl[192];
-    snprintf(time_lbl, sizeof(time_lbl),
-             "Time: %.1f / %.1f us (Move: %.1f | Pulse: %.2f)  |  Speed: %.2fx",
-             sim->elapsed_time_us, sim->total_schedule_us, sim->move_time_us, sim->pulse_time_us,
-             sim->playback_speed);
-    draw_ui_text(rs, time_lbl, btn.x + btn.width + 16.0f, 14.0f, 15.5f, LIGHTGRAY);
-
-    // Row 2: Active Hardware Operation & T2* Coherence Gauge
-    const char *op_label = "IDLE (Ready)";
-    if (sim->current_op_idx < sim->op_count) {
-        op_label = sim->ops[sim->current_op_idx].label;
-    } else if (sim->op_count > 0) {
-        op_label = "COMPLETE — Entangled State Prepared";
-    }
-
-    char line2[256];
-    snprintf(line2, sizeof(line2), "Step %d/%d: %s",
-             (sim->current_op_idx < sim->op_count) ? (sim->current_op_idx + 1) : sim->op_count,
-             sim->op_count, op_label);
-    draw_ui_text(rs, line2, 16.0f, 48.0f, 16.0f, COL_ATOM_AOD);
-
-    // T2* Coherence Remaining Bar (top right)
-    float coherence_frac = 1.0f - (float)(sim->elapsed_time_us / (double)sim->t2_star_us);
-    if (coherence_frac < 0.0f)
-        coherence_frac = 0.0f;
-
-    float bar_w = 220.0f;
-    float bar_h = 16.0f;
-    float bar_x = (float)screen_w - bar_w - 18.0f;
-    float bar_y = 48.0f;
-
-    char coh_text[64];
-    snprintf(coh_text, sizeof(coh_text), "T2* Coherence: %.1f%% (%.1f ms)", coherence_frac * 100.0f,
-             sim->t2_star_us / 1000.0f);
-    draw_ui_text(rs, coh_text, bar_x, 26.0f, 15.0f, LIGHTGRAY);
-
-    DrawRectangle((int)bar_x, (int)bar_y, (int)bar_w, (int)bar_h, (Color){30, 38, 54, 255});
-    Color coh_col =
-        (coherence_frac > 0.6f) ? (Color){72, 224, 138, 255} : (Color){255, 165, 38, 255};
-    DrawRectangle((int)bar_x, (int)bar_y, (int)(bar_w * coherence_frac), (int)bar_h, coh_col);
-    DrawRectangleLines((int)bar_x, (int)bar_y, (int)bar_w, (int)bar_h, COL_HUD_BORDER);
-
-    // Inspector Pill (shows atom ket state |0>, |1>, |+>, |->)
-    char insp[160];
-    Color insp_col = COL_STATE_ZERO;
-    if (sim->selected_atom_id >= 0 && sim->selected_atom_id < sim->atom_count) {
-        const Atom *sel = &sim->atoms[sim->selected_atom_id];
-        const char *ket = "|0>";
-        if (sel->basis_state == QSTATE_ONE) {
-            ket = "|1>";
-            insp_col = COL_STATE_ONE;
-        } else if (sel->basis_state == QSTATE_PLUS) {
-            ket = "|+>";
-            insp_col = COL_STATE_PLUS;
-        } else if (sel->basis_state == QSTATE_MINUS) {
-            ket = "|->";
-            insp_col = COL_STATE_MINUS;
-        }
-
-        snprintf(insp, sizeof(insp), "Atom #%d %s | (%.1f, %.1f) um | %s", sel->id, ket, sel->x_um,
-                 sel->y_um, sel->in_aod ? "IN AOD" : "SLM");
-    } else if (sim->selected_trap_id >= 0 && sim->selected_trap_id < sim->trap_count) {
-        const TrapSite *t = &sim->traps[sim->selected_trap_id];
-        snprintf(insp, sizeof(insp), "Trap #%d (R%d,C%d) | EMPTY", t->id, t->row, t->col);
-        insp_col = COL_ATOM_AOD;
-    } else {
-        snprintf(insp, sizeof(insp), "Click atom/trap to inspect");
-        insp_col = (Color){145, 160, 185, 255};
-    }
-    float insp_w = measure_ui_text(rs, insp, 15.0f);
-    draw_ui_text(rs, insp, bar_x - insp_w - 24.0f, 48.0f, 15.0f, insp_col);
-
-    // 10. Interactive Timeline Scrubber & Bottom Controls Bar
-    const float panel_h = 68.0f;
-    const float panel_y = (float)screen_h - panel_h;
-    DrawRectangle(0, (int)panel_y, screen_w, (int)panel_h, COL_HUD_BG);
-    DrawLine(0, (int)panel_y, screen_w, (int)panel_y, COL_HUD_BORDER);
-
-    const float track_x = 16.0f;
-    const float track_y = panel_y + 10.0f;
-    const float track_w = (float)screen_w - 32.0f;
-    const float track_h = 14.0f;
-    DrawRectangle((int)track_x, (int)track_y, (int)track_w, (int)track_h, (Color){24, 31, 46, 255});
+    rs->timeline_track_rect = (Rectangle){20.0f, canvas_h + 12.0f, canvas_w - 40.0f, 14.0f};
+    Rectangle tr = rs->timeline_track_rect;
+    DrawRectangleRec(tr, COL_CARD_ALT);
 
     if (sim->total_schedule_us > 0.0) {
         double acc_us = 0.0;
         for (int i = 0; i < sim->op_count; i++) {
-            float seg_x = track_x + (float)(acc_us / sim->total_schedule_us) * track_w;
-            float seg_w = (float)(sim->ops[i].duration_us / sim->total_schedule_us) * track_w;
+            float seg_x = tr.x + (float)(acc_us / sim->total_schedule_us) * tr.width;
+            float seg_w = (float)(sim->ops[i].duration_us / sim->total_schedule_us) * tr.width;
             if (seg_w < 1.5f)
                 seg_w = 1.5f;
 
-            Color seg_col = (Color){80, 100, 130, 180};
+            Color seg_col = (Color){58, 58, 68, 220};
             if (sim->ops[i].type == OP_AOD_MOVE)
-                seg_col = (Color){255, 198, 26, 170};
+                seg_col = COL_WHITE_DIM;
             else if (sim->ops[i].type == OP_STATE_PREP)
-                seg_col = (Color){186, 110, 255, 235};
+                seg_col = COL_STATE_ONE;
             else if (sim->ops[i].type == OP_RAMAN_1Q)
-                seg_col = (Color){80, 250, 145, 230};
+                seg_col = COL_PULSE_RAMAN;
             else if (sim->ops[i].type == OP_RYDBERG_CZ)
-                seg_col = (Color){255, 68, 128, 255};
+                seg_col = COL_PULSE_CZ;
 
-            DrawRectangle((int)seg_x, (int)track_y, (int)seg_w, (int)track_h, seg_col);
+            DrawRectangle((int)seg_x, (int)tr.y, (int)seg_w, (int)tr.height, seg_col);
             acc_us += sim->ops[i].duration_us;
         }
 
-        float playhead_x =
-            track_x + (float)(sim->elapsed_time_us / sim->total_schedule_us) * track_w;
-        DrawRectangle((int)(playhead_x - 2.0f), (int)(track_y - 3.0f), 4, (int)(track_h + 6.0f),
-                      WHITE);
+        float playhead_x = tr.x + (float)(sim->elapsed_time_us / sim->total_schedule_us) * tr.width;
+        DrawRectangle((int)(playhead_x - 1.5f), (int)(tr.y - 4.0f), 3, (int)(tr.height + 8.0f),
+                      COL_WHITE);
     }
-    DrawRectangleLines((int)track_x, (int)track_y, (int)track_w, (int)track_h, COL_HUD_BORDER);
+    DrawRectangleLinesEx(tr, 1.0f, COL_HAIRLINE);
 
-    draw_ui_text(
-        rs,
-        "[SPACE] Play/Pause   [C] Cycle State   [-/=] Speed   [Timeline] Scrub   [1/2/3] Array "
-        "Size   [R] Rb   [G] AOD   |   States: |0> Cyan  |1> Violet  |+> Mint  |-> Coral",
-        16.0f, (float)screen_h - 32.0f, 14.5f, LIGHTGRAY);
+    draw_mono(rs,
+              "[SPACE] PLAY/PAUSE   [RIGHT] STEP   [BACKSPACE] RESET   [-/=] SPEED   [DRAG] SCRUB",
+              20.0f, canvas_h + 36.0f, 12.0f, COL_WHITE_DIM);
 
-    // 11. State Selector Dropdown Overlay
+    // =========================================================================
+    // RIGHT TELEMETRY & HIERARCHICAL CONTROL RAIL (Obsidian + Off-White + Red)
+    // =========================================================================
+    DrawRectangle((int)sb_x, 0, (int)UI_SIDEBAR_W, screen_h, COL_PANEL_BG);
+    DrawLine((int)sb_x, 0, (int)sb_x, screen_h, COL_HAIRLINE);
+
+    float y = 20.0f;
+
+    // --- SECTION 01: ARCHITECTURE HEADER & STATE SELECTOR ---
+    draw_eyebrow(rs, "01 // NEUTRAL-ATOM QPU", sb_x + pad, y);
+    y += 18.0f;
+    draw_sans(rs, "87Rb Rydberg Array", sb_x + pad, y, 22.0f, COL_WHITE);
+    y += 28.0f;
+
+    char array_meta[96];
+    snprintf(array_meta, sizeof(array_meta), "%s  //  %d/%d SITES", sim->preset_name,
+             sim->atom_count, sim->trap_count);
+    draw_mono(rs, array_meta, sb_x + pad, y, 12.5f, COL_WHITE_DIM);
+    y += 24.0f;
+
+    // State Dropdown Button
+    rs->dropdown_btn_rect = (Rectangle){sb_x + pad, y, inner_w, 36.0f};
+    Rectangle btn = rs->dropdown_btn_rect;
+    DrawRectangleRec(btn, rs->dropdown_open ? COL_CARD_ALT : COL_CARD_BG);
+    DrawRectangleLinesEx(btn, 1.0f, rs->dropdown_open ? COL_STATE_PLUS : COL_HAIRLINE);
+
+    char btn_lbl[96];
+    snprintf(btn_lbl, sizeof(btn_lbl), "%.32s", sim->choreo_name);
+    draw_sans(rs, btn_lbl, btn.x + 12.0f, btn.y + 9.0f, 14.5f, COL_WHITE);
+    draw_mono(rs, rs->dropdown_open ? "^" : "v", btn.x + btn.width - 22.0f, btn.y + 10.0f, 14.0f,
+              COL_STATE_PLUS);
+    y += 50.0f;
+
+    DrawLine((int)sb_x, (int)y, screen_w, (int)y, COL_SUBLINE);
+    y += 16.0f;
+
+    // --- SECTION 02: HERO TIMING & COHERENCE TELEMETRY ---
+    draw_eyebrow(rs, "02 // WALL-CLOCK & COHERENCE", sb_x + pad, y);
+    y += 18.0f;
+
+    char wall_str[64];
+    snprintf(wall_str, sizeof(wall_str), "%.1f us", sim->elapsed_time_us);
+    draw_mono(rs, wall_str, sb_x + pad, y, 28.0f, COL_WHITE);
+
+    char tot_str[64];
+    snprintf(tot_str, sizeof(tot_str), "/ %.1f us (%.2fx)", sim->total_schedule_us,
+             sim->playback_speed);
+    float wall_w = measure_mono(rs, wall_str, 28.0f);
+    draw_mono(rs, tot_str, sb_x + pad + wall_w + 10.0f, y + 10.0f, 12.5f, COL_WHITE_MUTED);
+    y += 38.0f;
+
+    // Move (White) vs Pulse (Signal Red) Proportional Bar
+    double active_tot = sim->move_time_us + sim->pulse_time_us;
+    float move_frac = (active_tot > 0.0) ? (float)(sim->move_time_us / active_tot) : 0.0f;
+    float pulse_frac = (active_tot > 0.0) ? (float)(sim->pulse_time_us / active_tot) : 0.0f;
+
+    Rectangle split_bar = {sb_x + pad, y, inner_w, 8.0f};
+    DrawRectangleRec(split_bar, COL_CARD_ALT);
+    if (move_frac > 0.0f) {
+        DrawRectangle((int)split_bar.x, (int)split_bar.y, (int)(split_bar.width * move_frac),
+                      (int)split_bar.height, COL_WHITE);
+    }
+    if (pulse_frac > 0.0f) {
+        int px = (int)(split_bar.x + split_bar.width * move_frac);
+        int pw = (int)(split_bar.width * pulse_frac);
+        if (pw < 3)
+            pw = 3;
+        DrawRectangle(px, (int)split_bar.y, pw, (int)split_bar.height, COL_PULSE_CZ);
+    }
+    y += 16.0f;
+
+    // Two Side-by-Side Metric Cards
+    float half_w = (inner_w - 10.0f) * 0.5f;
+    Rectangle card_move = {sb_x + pad, y, half_w, 54.0f};
+    Rectangle card_pulse = {sb_x + pad + half_w + 10.0f, y, half_w, 54.0f};
+    DrawRectangleRec(card_move, COL_CARD_BG);
+    DrawRectangleLinesEx(card_move, 1.0f, COL_HAIRLINE);
+    DrawRectangleRec(card_pulse, COL_CARD_BG);
+    DrawRectangleLinesEx(card_pulse, 1.0f, COL_HAIRLINE);
+
+    draw_mono(rs, "AOD SHUTTLE", card_move.x + 10.0f, card_move.y + 8.0f, 11.5f, COL_WHITE_DIM);
+    char m_val[32];
+    snprintf(m_val, sizeof(m_val), "%.1f us", sim->move_time_us);
+    draw_mono(rs, m_val, card_move.x + 10.0f, card_move.y + 26.0f, 17.0f, COL_WHITE);
+
+    draw_mono(rs, "LASER PULSES", card_pulse.x + 10.0f, card_pulse.y + 8.0f, 11.5f, COL_STATE_PLUS);
+    char p_val[32];
+    snprintf(p_val, sizeof(p_val), "%.2f us", sim->pulse_time_us);
+    draw_mono(rs, p_val, card_pulse.x + 10.0f, card_pulse.y + 26.0f, 17.0f, COL_WHITE);
+    y += 66.0f;
+
+    // T2* Coherence Remaining Bar (Off-White -> Red when low)
+    float coh_frac = 1.0f - (float)(sim->elapsed_time_us / (double)sim->t2_star_us);
+    if (coh_frac < 0.0f)
+        coh_frac = 0.0f;
+
+    char coh_hdr[64];
+    snprintf(coh_hdr, sizeof(coh_hdr), "T2* COHERENCE (%.1f ms)", sim->t2_star_us / 1000.0f);
+    draw_mono(rs, coh_hdr, sb_x + pad, y, 11.5f, COL_WHITE_DIM);
+
+    char coh_pct[24];
+    snprintf(coh_pct, sizeof(coh_pct), "%.1f%%", coh_frac * 100.0f);
+    float pct_w = measure_mono(rs, coh_pct, 12.5f);
+    Color coh_col = (coh_frac > 0.35f) ? COL_WHITE : COL_PULSE_CZ;
+    draw_mono(rs, coh_pct, sb_x + pad + inner_w - pct_w, y - 1.0f, 12.5f, coh_col);
+    y += 16.0f;
+
+    Rectangle coh_bg = {sb_x + pad, y, inner_w, 8.0f};
+    DrawRectangleRec(coh_bg, COL_CARD_ALT);
+    if (coh_frac > 0.0f) {
+        DrawRectangle((int)coh_bg.x, (int)coh_bg.y, (int)(coh_bg.width * coh_frac),
+                      (int)coh_bg.height, coh_col);
+    }
+    y += 22.0f;
+
+    DrawLine((int)sb_x, (int)y, screen_w, (int)y, COL_SUBLINE);
+    y += 16.0f;
+
+    // --- SECTION 03: ACTIVE SCHEDULE INSTRUCTION ---
+    draw_eyebrow(rs, "03 // ACTIVE SCHEDULE STEP", sb_x + pad, y);
+    y += 18.0f;
+
+    Rectangle op_card = {sb_x + pad, y, inner_w, 64.0f};
+    DrawRectangleRec(op_card, COL_CARD_BG);
+    DrawRectangleLinesEx(op_card, 1.0f, COL_HAIRLINE);
+
+    char step_hdr[64];
+    int disp_step =
+        (sim->current_op_idx < sim->op_count) ? (sim->current_op_idx + 1) : sim->op_count;
+    snprintf(step_hdr, sizeof(step_hdr), "OP %02d/%02d  //  GATES: %d  MOVES: %d", disp_step,
+             sim->op_count, sim->gate_count, sim->move_count);
+    draw_mono(rs, step_hdr, op_card.x + 12.0f, op_card.y + 9.0f, 11.5f, COL_WHITE_MUTED);
+
+    const char *op_label = "Idle - Press Space to Execute";
+    Color op_col = COL_WHITE;
+    if (sim->current_op_idx < sim->op_count) {
+        op_label = sim->ops[sim->current_op_idx].label;
+        HardwareOpType t = sim->ops[sim->current_op_idx].type;
+        if (t == OP_AOD_MOVE || t == OP_AOD_PICKUP || t == OP_AOD_DROP)
+            op_col = COL_WHITE;
+        else if (t == OP_RYDBERG_CZ)
+            op_col = COL_PULSE_CZ;
+        else if (t == OP_RAMAN_1Q)
+            op_col = COL_PULSE_RAMAN;
+        else if (t == OP_STATE_PREP)
+            op_col = COL_STATE_MINUS;
+    } else if (sim->op_count > 0) {
+        op_label = "Complete - Entangled State Ready";
+        op_col = COL_STATE_PLUS;
+    }
+    draw_sans(rs, op_label, op_card.x + 12.0f, op_card.y + 32.0f, 14.5f, op_col);
+    y += 78.0f;
+
+    DrawLine((int)sb_x, (int)y, screen_w, (int)y, COL_SUBLINE);
+    y += 16.0f;
+
+    // --- SECTION 04: SITE & QUBIT STATE INSPECTOR ---
+    draw_eyebrow(rs, "04 // SITE & BASIS INSPECTOR", sb_x + pad, y);
+    y += 18.0f;
+
+    Rectangle insp_card = {sb_x + pad, y, inner_w, 74.0f};
+    DrawRectangleRec(insp_card, COL_CARD_BG);
+    DrawRectangleLinesEx(insp_card, 1.0f, COL_HAIRLINE);
+
+    if (sim->selected_atom_id >= 0 && sim->selected_atom_id < sim->atom_count) {
+        const Atom *sel = &sim->atoms[sim->selected_atom_id];
+        const char *ket = "|0> GROUND";
+        Color kcol = COL_STATE_ZERO;
+        if (sel->basis_state == QSTATE_ONE) {
+            ket = "|1> CLOCK";
+            kcol = COL_STATE_ONE;
+        } else if (sel->basis_state == QSTATE_PLUS) {
+            ket = "|+> PLUS";
+            kcol = COL_STATE_PLUS;
+        } else if (sel->basis_state == QSTATE_MINUS) {
+            ket = "|-> MINUS";
+            kcol = COL_STATE_MINUS;
+        }
+
+        char id_line[64];
+        snprintf(id_line, sizeof(id_line), "QUBIT #%03d", sel->id);
+        draw_mono(rs, id_line, insp_card.x + 12.0f, insp_card.y + 10.0f, 14.5f, COL_WHITE);
+
+        float kw = measure_mono(rs, ket, 12.5f);
+        draw_mono(rs, ket, insp_card.x + insp_card.width - kw - 12.0f, insp_card.y + 11.0f, 12.5f,
+                  kcol);
+
+        char coord_line[80];
+        snprintf(coord_line, sizeof(coord_line), "POS: (%.2f, %.2f) um", sel->x_um, sel->y_um);
+        draw_mono(rs, coord_line, insp_card.x + 12.0f, insp_card.y + 32.0f, 12.5f, COL_WHITE_DIM);
+
+        const char *trap_mode =
+            sel->in_aod ? "CARRIER: DYNAMIC AOD TWEEZER" : "CARRIER: STATIC SLM TRAP";
+        draw_mono(rs, trap_mode, insp_card.x + 12.0f, insp_card.y + 50.0f, 11.5f,
+                  sel->in_aod ? COL_WHITE : COL_WHITE_MUTED);
+    } else if (sim->selected_trap_id >= 0 && sim->selected_trap_id < sim->trap_count) {
+        const TrapSite *t = &sim->traps[sim->selected_trap_id];
+        char t_line[64];
+        snprintf(t_line, sizeof(t_line), "TRAP #%03d (R%d, C%d)", t->id, t->row, t->col);
+        draw_mono(rs, t_line, insp_card.x + 12.0f, insp_card.y + 12.0f, 14.0f, COL_WHITE);
+        draw_mono(rs, "STATUS: UNOCCUPIED VACANCY", insp_card.x + 12.0f, insp_card.y + 36.0f, 12.5f,
+                  COL_WHITE_DIM);
+    } else {
+        draw_sans(rs, "No site selected", insp_card.x + 12.0f, insp_card.y + 12.0f, 15.0f,
+                  COL_WHITE);
+        draw_mono(rs, "Click any trap inside the chamber", insp_card.x + 12.0f, insp_card.y + 38.0f,
+                  12.0f, COL_WHITE_MUTED);
+    }
+    y += 88.0f;
+
+    DrawLine((int)sb_x, (int)y, screen_w, (int)y, COL_SUBLINE);
+    y += 16.0f;
+
+    // --- SECTION 05: BASIS LEGEND (SHADES OF RED) & CONTROLS ---
+    draw_eyebrow(rs, "05 // BASIS LEGEND & CONTROLS", sb_x + pad, y);
+    y += 20.0f;
+
+    const struct {
+        const char *lbl;
+        Color col;
+    } legend[4] = {{"|0> Ground", COL_STATE_ZERO},
+                   {"|1> Clock", COL_STATE_ONE},
+                   {"|+> Plus", COL_STATE_PLUS},
+                   {"|-> Minus", COL_STATE_MINUS}};
+    for (int i = 0; i < 4; i++) {
+        float lx = sb_x + pad + (float)(i % 2) * (half_w + 10.0f);
+        float ly = y + (float)(i / 2) * 22.0f;
+        DrawCircle((int)(lx + 6.0f), (int)(ly + 6.0f), 4.5f, legend[i].col);
+        draw_mono(rs, legend[i].lbl, lx + 18.0f, ly, 12.5f, COL_WHITE_DIM);
+    }
+    y += 50.0f;
+
+    draw_mono(rs, "[1/2/3] Array: 256 / 512 / 1190", sb_x + pad, y, 12.0f, COL_WHITE_MUTED);
+    y += 18.0f;
+    draw_mono(rs, "[C] Cycle State   [D] Defect-Free", sb_x + pad, y, 12.0f, COL_WHITE_MUTED);
+    y += 18.0f;
+    draw_mono(rs, "[R] Rb Disks      [G] AOD Beams", sb_x + pad, y, 12.0f, COL_WHITE_MUTED);
+    y += 18.0f;
+    draw_mono(rs, "[F] Fit View      [Scroll] Zoom", sb_x + pad, y, 12.0f, COL_WHITE_MUTED);
+
+    // =========================================================================
+    // STATE SELECTOR DROPDOWN OVERLAY
+    // =========================================================================
     if (rs->dropdown_open) {
         static const char *CHOREO_LABELS[CHOREO_COUNT] = {
             "Bell |Phi+> = (|00> + |11>)/sqrt(2)", "Bell |Phi-> = (|00> - |11>)/sqrt(2)",
             "Bell |Psi+> = (|01> + |10>)/sqrt(2)", "Bell |Psi-> = (|01> - |10>)/sqrt(2)",
             "3-Qubit GHZ (|000> + |111>)/sqrt(2)", "4-Qubit GHZ (Parallel Pair + Merge)",
-            "16-Qubit GHZ — Serial O(N) Ladder",   "16-Qubit GHZ — Parallel O(log N) Tree"};
+            "16-Qubit GHZ - Serial O(N) Ladder",   "16-Qubit GHZ - Parallel O(log N) Tree"};
 
-        const float item_h = 30.0f;
+        const float item_h = 32.0f;
         Rectangle list_rect = {rs->dropdown_btn_rect.x,
                                rs->dropdown_btn_rect.y + rs->dropdown_btn_rect.height + 4.0f,
                                rs->dropdown_btn_rect.width, item_h * (float)CHOREO_COUNT + 8.0f};
-        DrawRectangleRounded(list_rect, 0.08f, 8, (Color){18, 24, 36, 250});
-        DrawRectangleRoundedLinesEx(list_rect, 0.08f, 8, 1.5f, COL_ATOM_AOD);
+        DrawRectangleRec(list_rect, COL_CARD_BG);
+        DrawRectangleLinesEx(list_rect, 1.2f, COL_STATE_PLUS);
 
         Vector2 m = GetMousePosition();
         for (int i = 0; i < CHOREO_COUNT; i++) {
@@ -463,11 +661,10 @@ void render_frame(const RenderState *rs, const SimState *sim, int screen_w, int 
             bool active = ((int)sim->choreo_mode == i);
 
             if (active || hovered) {
-                Color row_bg = active ? (Color){48, 70, 108, 255} : (Color){32, 44, 68, 255};
-                DrawRectangleRounded(row, 0.2f, 6, row_bg);
+                Color row_bg = active ? COL_STATE_ONE : COL_CARD_ALT;
+                DrawRectangleRec(row, row_bg);
             }
-            Color txt_col = active ? COL_ATOM_AOD : RAYWHITE;
-            draw_ui_text(rs, CHOREO_LABELS[i], row.x + 10.0f, row.y + 6.0f, 15.0f, txt_col);
+            draw_sans(rs, CHOREO_LABELS[i], row.x + 10.0f, row.y + 7.0f, 14.5f, COL_WHITE);
         }
     }
 

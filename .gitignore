@@ -1,12 +1,31 @@
+# Build directories & CMake / Ninja outputs
 build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+
+# C/C++ compiled objects & binaries
 *.o
-*.d
+*.obj
 *.a
-*.dylib
 *.so
+*.dylib
+*.out
 neutral_atom_viz
 
+# clangd / LSP caches
 .cache/
 .clangd/
-compile_commands.json
+
+# macOS Finder & Spotlight metadata
 .DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
